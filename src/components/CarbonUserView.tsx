@@ -26,12 +26,6 @@ interface CarbonStats {
   count: number;
   average: number;
   lastDate?: Date;
-  equivalents: {
-    trees: number;
-    drivingKm: number;
-    homeDays: number;
-    flights: number;
-  };
 }
 
 export const CarbonUserView = () => {
@@ -151,41 +145,6 @@ export const CarbonUserView = () => {
                 </div>
               </div>
 
-              {/* Environmental Impact */}
-              {carbonStats && carbonStats.total > 0 && (
-                <div className="bg-gradient-to-br from-primary/5 to-accent/5 border-2 border-primary/20 rounded-lg p-6 shadow-soft">
-                  <h3 className="text-lg font-semibold text-foreground mb-4 flex items-center gap-2">
-                    🌍 Your Environmental Impact
-                  </h3>
-                  <p className="text-muted-foreground mb-4">
-                    By participating in the Tansu vault, you've offset <strong className="text-foreground">{carbonStats.total.toFixed(2)} kg</strong> of
-                    carbon emissions. This is equivalent to:
-                  </p>
-                  <div className="grid md:grid-cols-2 gap-4">
-                    <div className="bg-card rounded-lg p-4 border border-border shadow-soft">
-                      <p className="text-2xl mb-1">🌳</p>
-                      <p className="text-sm text-muted-foreground">Planting</p>
-                      <p className="text-xl font-bold text-foreground">{carbonStats.equivalents.trees} trees</p>
-                    </div>
-                    <div className="bg-card rounded-lg p-4 border border-border shadow-soft">
-                      <p className="text-2xl mb-1">🚗</p>
-                      <p className="text-sm text-muted-foreground">Not driving</p>
-                      <p className="text-xl font-bold text-foreground">{carbonStats.equivalents.drivingKm} km</p>
-                    </div>
-                    <div className="bg-card rounded-lg p-4 border border-border shadow-soft">
-                      <p className="text-2xl mb-1">💡</p>
-                      <p className="text-sm text-muted-foreground">Powering a home for</p>
-                      <p className="text-xl font-bold text-foreground">{carbonStats.equivalents.homeDays} days</p>
-                    </div>
-                    <div className="bg-card rounded-lg p-4 border border-border shadow-soft">
-                      <p className="text-2xl mb-1">✈️</p>
-                      <p className="text-sm text-muted-foreground">Avoiding</p>
-                      <p className="text-xl font-bold text-foreground">{carbonStats.equivalents.flights} short flights</p>
-                    </div>
-                  </div>
-                </div>
-              )}
-
               {/* Current CARBON Price */}
               {quote && (
                 <div className="bg-card border-2 border-border rounded-lg p-6 shadow-soft">
@@ -243,7 +202,7 @@ export const CarbonUserView = () => {
                                   rel="noopener noreferrer"
                                   className="text-primary hover:text-accent text-sm font-medium transition-colors"
                                 >
-                                  View →
+                                  View → 
                                 </a>
                               ) : (
                                 <span className="text-muted-foreground text-sm">N/A</span>

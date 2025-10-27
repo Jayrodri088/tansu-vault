@@ -16,7 +16,7 @@ import {
   Target
 } from 'lucide-react';
 
-import { getFeeReceiverForCO2, getVaultAnalytics } from '@/lib/defindex-service';
+import { getVaultAnalytics } from '@/lib/defindex-service';
 import { getAccountBalances } from '@/lib/stellar';
 import { useWallet } from '@/hooks/useWallet';
 
@@ -35,16 +35,13 @@ interface CO2OffsetData {
   feesAvailableForCO2Xlm: number;
   lastCollection: Date | null;
 
-  // Pricing
-  xlmFiat?: number;          // XLM → selected fiat (e.g., USD/EUR)
-  carbonUsdPerKg?: number;   // StellarCarbon average price in USD/kg
-  carbonFiatPerKg?: number;  // Converted to selected fiat/kg
+  xlmFiat?: number;
+  carbonUsdPerKg?: number;
+  carbonFiatPerKg?: number;
 
-  // Derived
   carbonOffsetPotentialTons: number;
   targetAmountXlm: number;
 
-  // Fiat displays
   currentBalanceFiat: number;
   targetAmountFiat: number;
   feesAvailableForCO2Fiat: number;
@@ -55,12 +52,11 @@ interface CO2OffsetTrackerProps {
   className?: string;
 }
 
-const TARGET_CO2_TONS = 10; // tons CO₂ target per batch
+const TARGET_CO2_TONS = 10;
 
 export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className }) => {
   const { address } = useWallet();
 
-  // Fiat wiring
   const { getCurrentCurrency, quoteCurrency } = useFiatCurrency();
   const { formatFiatAmount: formatWithHook } = useFiatConversion();
   const currentCurrency = getCurrentCurrency();
@@ -73,7 +69,6 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
   const [loadingRates, setLoadingRates] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Helper: safe fiat formatter that prefers hook but falls back to library
   const formatFiat = (value: number | undefined | null) => {
     if (value == null || !Number.isFinite(value)) return '—';
     try {
@@ -83,13 +78,12 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
     }
   };
 
-  // Load prices (StellarCarbon USD/kg + XLM→fiat)
   const loadPricing = async () => {
     setLoadingRates(true);
     try {
       const [q, xlmRate] = await Promise.all([
-        fetchCarbonQuote(),                 // returns { average_price: string } in USD/kg
-        getXlmRateWithFallback(quoteCurrency), // XLM → selected fiat
+        fetchCarbonQuote(),
+        getXlmRateWithFallback(quoteCurrency),
       ]);
       setQuote(q);
       setXlmFiat(xlmRate || null);
@@ -100,24 +94,19 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
     }
   };
 
-  // Numeric CARBON price
   const carbonUsdPerKg = useMemo(() => {
     if (!quote?.average_price) return undefined;
     const v = parseFloat(quote.average_price);
     return Number.isFinite(v) && v > 0 ? v : undefined;
   }, [quote]);
 
-  // Convert CARBON USD/kg → selected fiat/kg (via USD→fiat using your hook’s formatter rate is not exposed,
-  // so we keep CARBON in USD and only convert a final fiat view by scaling against XLM→fiat & XLM→USD.
-  // Simpler: derive CARBON in selected fiat by multiplying USD/kg with USD→fiat rate = (XLM→fiat / XLM→USD).
-  // We don’t have XLM→USD here, so we estimate via getXlmRateWithFallback('USD') if needed.
   const [xlmUsd, setXlmUsd] = useState<number | null>(null);
   useEffect(() => {
     (async () => {
       try {
         const usd = await getXlmRateWithFallback('USD');
         setXlmUsd(usd || null);
-      } catch (e) {
+      } catch {
         setXlmUsd(null);
       }
     })();
@@ -125,36 +114,32 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
 
   const carbonFiatPerKg = useMemo(() => {
     if (!carbonUsdPerKg || !xlmFiat || !xlmUsd) return undefined;
-    const usdToFiat = xlmFiat / xlmUsd; // (XLM→fiat) / (XLM→USD) = USD→fiat
+    const usdToFiat = xlmFiat / xlmUsd;
     return carbonUsdPerKg * usdToFiat;
   }, [carbonUsdPerKg, xlmFiat, xlmUsd]);
 
-  // Core dynamic loader
   const loadCO2Data = async () => {
     try {
       setLoading(true);
       setError(null);
 
-      // Fee receiver (from vault contract), fallback to known one
-      let feeReceiver = '';
-      try {
-        feeReceiver = await getFeeReceiverForCO2('testnet');
-      } catch (err) {
-        console.warn('Failed to get fee receiver from vault config:', err);
-        feeReceiver = 'CBEEH4UPEYYJIT6INNYMXOXP5UTN6IBU3NKQFOFUYCZM2IHYITW6N22Z';
+      // ✅ Fee receiver STRICTLY from env; no fallback.
+      const feeReceiver = (import.meta.env.VITE_FEE_RECEIVER_ADDRESS as string | undefined)?.trim();
+      if (!feeReceiver) {
+        setError('Missing VITE_FEE_RECEIVER_ADDRESS environment variable.');
+        setCo2Data(null);
+        return;
       }
 
       // XLM balance of fee receiver
       let currentBalanceXlm = 0;
-      if (feeReceiver) {
-        try {
-          const balances = await getAccountBalances(feeReceiver);
-          const native = balances.find(b => b.asset_type === 'native')?.balance || '0';
-          currentBalanceXlm = parseFloat(native);
-        } catch (err) {
-          console.warn('Failed to fetch fee receiver balance:', err);
-          currentBalanceXlm = 0;
-        }
+      try {
+        const balances = await getAccountBalances(feeReceiver);
+        const native = balances.find(b => b.asset_type === 'native')?.balance || '0';
+        currentBalanceXlm = parseFloat(native);
+      } catch (err) {
+        console.warn('Failed to fetch fee receiver balance:', err);
+        currentBalanceXlm = 0;
       }
 
       // Vault analytics (optional)
@@ -165,26 +150,21 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
         const feeData = analytics.feeData;
         totalFeesCollectedXlm = parseFloat(feeData.totalFeesCollected) || 0;
         feesAvailableForCO2Xlm = parseFloat(feeData.feesAvailableForCO2) || currentBalanceXlm;
-      } catch (err) {
-        console.warn('Vault analytics unavailable; using balance as available fees');
+      } catch {
+        // fine: analytics might not be present yet
       }
 
-      // rates
       const _xlmFiat = xlmFiat ?? 0;
-      const _carbonUsdPerKg = carbonUsdPerKg ?? 0;
       const _carbonFiatPerKg = carbonFiatPerKg ?? 0;
+      const _carbonUsdPerKg = carbonUsdPerKg ?? 0;
 
-      // tons = (XLM * XLM→fiat) / (fiat/kg * 1000)
       const carbonOffsetPotentialTons =
-        _xlmFiat > 0 && (_carbonFiatPerKg > 0)
+        _xlmFiat > 0 && _carbonFiatPerKg > 0
           ? (currentBalanceXlm * _xlmFiat) / (_carbonFiatPerKg * 1000)
           : 0;
 
-      // XLM needed for target tons:
-      // fiat needed = TARGET_tons * 1000 * fiat/kg
-      // XLM = fiat / (XLM→fiat)
-      const targetFiat = (_carbonFiatPerKg > 0) ? TARGET_CO2_TONS * 1000 * _carbonFiatPerKg : 0;
-      const targetAmountXlm = (_xlmFiat > 0) ? (targetFiat / _xlmFiat) : 0;
+      const targetFiat = _carbonFiatPerKg > 0 ? TARGET_CO2_TONS * 1000 * _carbonFiatPerKg : 0;
+      const targetAmountXlm = _xlmFiat > 0 ? targetFiat / _xlmFiat : 0;
 
       const currentBalanceFiat = currentBalanceXlm * _xlmFiat;
       const feesAvailableForCO2Fiat = feesAvailableForCO2Xlm * _xlmFiat;
@@ -217,16 +197,14 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
     }
   };
 
-  // Initial loads
   useEffect(() => {
     loadPricing();
-  }, [quoteCurrency]); // reload pricing when the user switches fiat
+  }, [quoteCurrency]);
 
   useEffect(() => {
     loadCO2Data();
     const interval = setInterval(loadCO2Data, 30000);
     return () => clearInterval(interval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [address, xlmFiat, carbonUsdPerKg, carbonFiatPerKg]);
 
   const getProgressPercentage = (): number => {
@@ -400,7 +378,7 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
         </CardContent>
       </Card>
 
-      {/* Fee Collection Details (fiat-aware) */}
+      {/* Fee Collection Details */}
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -491,7 +469,6 @@ export const CO2OffsetTracker: React.FC<CO2OffsetTrackerProps> = ({ className })
         </CardContent>
       </Card>
 
-      {/* Manual Refresh */}
       <div className="flex justify-center">
         <Button onClick={() => { loadPricing(); loadCO2Data(); }} variant="outline">
           <RefreshCw className="h-4 w-4 mr-2" />

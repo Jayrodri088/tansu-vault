@@ -15,8 +15,8 @@ export const CarbonOffset = () => {
   const { address, isConnected } = useWallet();
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
 
-  const FEE_RECEIVER_ADDRESS = import.meta.env.VITE_FEE_RECEIVER_ADDRESS || 
-    "CBEEH4UPEYYJIT6INNYMXOXP5UTN6IBU3NKQFOFUYCZM2IHYITW6N22Z";
+  // Use the environment variable without a fallback value
+  const FEE_RECEIVER_ADDRESS = import.meta.env.VITE_FEE_RECEIVER_ADDRESS;
 
   // Check if connected address is the fee receiver (admin)
   useEffect(() => {

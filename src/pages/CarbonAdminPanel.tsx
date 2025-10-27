@@ -37,6 +37,25 @@ export const CarbonAdminPanel = () => {
     loading: true,
   })
 
+  // Get fee receiver address from environment variable
+  const FEE_RECEIVER_ADDRESS = import.meta.env.VITE_FEE_RECEIVER_ADDRESS;
+
+  // Initialize the Carbon Admin Service once
+  const initializeService = () => {
+    return new CarbonAdminService(
+      {
+        network: "testnet",
+        horizonUrl: import.meta.env.VITE_STELLAR_HORIZON_URL,
+        sorobanRpcUrl: import.meta.env.VITE_STELLAR_SOROBAN_RPC_URL,
+        networkPassphrase: "Test SDF Network ; September 2015",
+      },
+      import.meta.env.VITE_CARBON_ADMIN_SECRET_KEY ,
+      import.meta.env.VITE_VAULT_CONTRACT_ID ,
+      import.meta.env.VITE_SOROSWAP_ROUTER_CONTRACT_ID ,
+      import.meta.env.VITE_CARBON_ASSET_CONTRACT_ADDRESS ,
+    );
+  }
+
   // Load carbon quote
   useEffect(() => {
     const loadQuote = async () => {
@@ -58,9 +77,8 @@ export const CarbonAdminPanel = () => {
       try {
         setVaultData(prev => ({ ...prev, loading: true }))
 
-        // Get fee receiver address and balance
-        const feeReceiverAddress = import.meta.env.VITE_FEE_RECEIVER_ADDRESS || 
-          "CBEEH4UPEYYJIT6INNYMXOXP5UTN6IBU3NKQFOFUYCZM2IHYITW6N22Z"
+        // Use environment variable for fee receiver address
+        const feeReceiverAddress = FEE_RECEIVER_ADDRESS;
 
         // Get balance of fee receiver
         const balances = await getAccountBalances(feeReceiverAddress)
@@ -68,18 +86,7 @@ export const CarbonAdminPanel = () => {
         const collectedFees = xlmBalance ? parseFloat(xlmBalance.balance) : 0
 
         // Initialize carbon admin service to get vault users
-        const service = new CarbonAdminService(
-          {
-            network: "testnet",
-            horizonUrl: import.meta.env.VITE_STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",
-            sorobanRpcUrl: import.meta.env.VITE_STELLAR_SOROBAN_RPC_URL || "https://soroban-testnet.stellar.org",
-            networkPassphrase: "Test SDF Network ; September 2015",
-          },
-          import.meta.env.VITE_CARBON_ADMIN_SECRET_KEY || "",
-          import.meta.env.VITE_VAULT_CONTRACT_ID || "",
-          import.meta.env.VITE_SOROSWAP_ROUTER_CONTRACT_ID || "",
-          import.meta.env.VITE_CARBON_ASSET_CONTRACT_ADDRESS || "",
-        )
+        const service = initializeService()
 
         // Get vault statistics
         const stats = await service.getVaultStatistics()
@@ -105,7 +112,7 @@ export const CarbonAdminPanel = () => {
     }
 
     loadVaultData()
-  }, [isConnected, quote])
+  }, [FEE_RECEIVER_ADDRESS, isConnected, quote])
 
   const handleRefreshData = async () => {
     setError(null)
@@ -113,26 +120,14 @@ export const CarbonAdminPanel = () => {
     setVaultData(prev => ({ ...prev, loading: true }))
     
     // Re-fetch data
-    const feeReceiverAddress = import.meta.env.VITE_FEE_RECEIVER_ADDRESS || 
-      "CBEEH4UPEYYJIT6INNYMXOXP5UTN6IBU3NKQFOFUYCZM2IHYITW6N22Z"
+    const feeReceiverAddress = FEE_RECEIVER_ADDRESS;
 
     try {
       const balances = await getAccountBalances(feeReceiverAddress)
       const xlmBalance = balances.find(b => b.asset_type === 'native')
       const collectedFees = xlmBalance ? parseFloat(xlmBalance.balance) : 0
 
-      const service = new CarbonAdminService(
-        {
-          network: "testnet",
-          horizonUrl: import.meta.env.VITE_STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",
-          sorobanRpcUrl: import.meta.env.VITE_STELLAR_SOROBAN_RPC_URL || "https://soroban-testnet.stellar.org",
-          networkPassphrase: "Test SDF Network ; September 2015",
-        },
-        import.meta.env.VITE_CARBON_ADMIN_SECRET_KEY || "",
-        import.meta.env.VITE_VAULT_CONTRACT_ID || "",
-        import.meta.env.VITE_SOROSWAP_ROUTER_CONTRACT_ID || "",
-        import.meta.env.VITE_CARBON_ASSET_CONTRACT_ADDRESS || "",
-      )
+      const service = initializeService()
 
       const stats = await service.getVaultStatistics()
       const carbonPrice = quote?.average_price ? parseFloat(quote.average_price) : 10
@@ -171,18 +166,7 @@ export const CarbonAdminPanel = () => {
 
     try {
       // Initialize the service
-      const service = new CarbonAdminService(
-        {
-          network: "testnet",
-          horizonUrl: import.meta.env.VITE_STELLAR_HORIZON_URL || "https://horizon-testnet.stellar.org",
-          sorobanRpcUrl: import.meta.env.VITE_STELLAR_SOROBAN_RPC_URL || "https://soroban-testnet.stellar.org",
-          networkPassphrase: "Test SDF Network ; September 2015",
-        },
-        import.meta.env.VITE_CARBON_ADMIN_SECRET_KEY || "",
-        import.meta.env.VITE_VAULT_CONTRACT_ID || "",
-        import.meta.env.VITE_SOROSWAP_ROUTER_CONTRACT_ID || "",
-        import.meta.env.VITE_CARBON_ASSET_CONTRACT_ADDRESS || "",
-      )
+      const service = initializeService()
 
       // Convert fee amount to stroops (7 decimals for XLM)
       const feeAmountStroops = BigInt(Math.floor(vaultData.collectedFees * 10000000))

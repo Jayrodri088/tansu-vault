@@ -270,21 +270,7 @@ export const formatCarbonAmount = (amount: number, decimals: number = 2): string
   return amount.toFixed(decimals);
 };
 
-/**
- * Convert carbon amount to environmental equivalents
- */
-export const getCarbonEquivalents = (carbonKg: number) => {
-  return {
-    trees: Math.round(carbonKg / 20), // Roughly 20kg CO2 per tree per year
-    drivingKm: Math.round(carbonKg * 2.5), // Average car emits ~0.4kg CO2 per km
-    homeDays: Math.round(carbonKg / 10), // Average home emits ~10kg CO2 per day
-    flights: Math.round(carbonKg / 250), // Short-haul flight ~250kg CO2
-  };
-};
 
-/**
- * Get carbon offset statistics for display
- */
 export const getCarbonStatistics = (
   txList: SinkTxListResponse | null
 ): {
@@ -292,7 +278,6 @@ export const getCarbonStatistics = (
   count: number;
   average: number;
   lastDate?: Date;
-  equivalents: ReturnType<typeof getCarbonEquivalents>;
 } => {
   const total = calculateTotalCarbonOffset(txList);
   const count = Array.isArray(txList) ? txList.length : 0;
@@ -307,7 +292,6 @@ export const getCarbonStatistics = (
     count,
     average,
     lastDate,
-    equivalents: getCarbonEquivalents(total),
   };
 };
 
