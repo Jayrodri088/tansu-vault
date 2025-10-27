@@ -31,7 +31,6 @@ const App = () => (
                   <Route path="/vault" element={<Dashboard />} />
                   <Route path="/treasury" element={<Vault />} />
                   <Route path="/carbon" element={<CarbonOffset />} />
-                  <Route path="/carbon-admin" element={<CarbonAdminPanel />} />
                   <Route path="/admin" element={<Admin />} />
                   {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                   <Route path="*" element={<NotFound />} />
