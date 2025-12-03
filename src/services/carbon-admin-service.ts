@@ -1,16 +1,19 @@
 /**
- * Carbon Admin Service
+ * Carbon Admin Service (Refactored)
  * Location: src/services/carbon-admin-service.ts
  *
  * Implements the complete three-step carbon offsetting flow for Tansu vault
+ * Now uses official StellarCarbon SDK methods instead of custom implementations
  */
 
 import { Contract, TransactionBuilder, Keypair, BASE_FEE, xdr, scValToNative, Address } from "@stellar/stellar-sdk"
 import * as SorobanRpc from "@stellar/stellar-sdk/rpc"
 import {
-  batchCreateSinkTransactions,
-  batchSignAndSubmitTransactions,
+  createSinkTransactionsForRecipients,
+  signAndSubmitSinkTransactions,
   type StellarCarbonConfig,
+  type SinkTransactionResult,
+  type SubmittedTransactionResult,
 } from "@/lib/stellarcarbon-utils"
 
 /**
@@ -28,7 +31,7 @@ interface VaultUser {
  */
 interface UserDistribution {
   user: VaultUser
-  carbonAmount: string // In CARBON token units
+  carbonAmount: number // In CARBON token units (kg)
   carbonAmountBigInt: bigint
   proportion: number // Percentage of total
 }
@@ -54,12 +57,7 @@ export interface CarbonOffsetResult {
     success: boolean
     successfulSinks: number
     failedSinks: number
-    transactions: Array<{
-      recipient: string
-      success: boolean
-      hash?: string
-      error?: string
-    }>
+    transactions: SubmittedTransactionResult[]
     error?: string
   }
 }
@@ -220,9 +218,13 @@ export class CarbonAdminService {
           // Carbon amount = totalCarbon * proportion
           const carbonAmountBigInt = (user.balance * totalCarbonAmount) / totalBalance
 
+          // Convert to number (kg) for SDK which expects number
+          // Assuming CARBON has 7 decimals (standard Stellar asset)
+          const carbonAmount = Number(carbonAmountBigInt) / 1e7
+
           return {
             user,
-            carbonAmount: carbonAmountBigInt.toString(),
+            carbonAmount,
             carbonAmountBigInt,
             proportion: proportion * 100, // As percentage
           }
@@ -234,7 +236,7 @@ export class CarbonAdminService {
       // Log distribution details
       distributions.forEach((d) => {
         console.log(
-          `  - ${d.user.projectName || d.user.address.substring(0, 8)}: ${d.carbonAmount} CARBON (${d.proportion.toFixed(2)}%)`,
+          `  - ${d.user.projectName || d.user.address.substring(0, 8)}: ${d.carbonAmount.toFixed(3)} kg CARBON (${d.proportion.toFixed(2)}%)`,
         )
       })
 
@@ -254,13 +256,13 @@ export class CarbonAdminService {
 
   /**
    * STEP 3: Sink carbon for all users
-   * Creates and submits sink transactions via StellarCarbon API
+   * Creates and submits sink transactions via StellarCarbon SDK
    */
   async sinkCarbonForUsers(distributions: UserDistribution[]): Promise<{
     success: boolean
     successfulSinks: number
     failedSinks: number
-    transactions: Array<{ recipient: string; success: boolean; hash?: string; error?: string }>
+    transactions: SubmittedTransactionResult[]
     error?: string
   }> {
     console.log("🔄 Step 3: Sinking carbon for users...")
@@ -279,16 +281,21 @@ export class CarbonAdminService {
       // Prepare recipient data for batch creation
       const recipients = distributions.map((d) => ({
         address: d.user.address,
-        amount: d.carbonAmount,
+        amount: d.carbonAmount, // SDK expects number (kg)
         projectName: d.user.projectName,
       }))
 
-      // Step 3a: Create all sink transaction XDRs
-      console.log("  Creating sink transactions...")
-      const xdrResults = await batchCreateSinkTransactions(this.adminKeypair.publicKey(), recipients)
+      // Step 3a: Create all sink transaction XDRs using official SDK
+      console.log("  Creating sink transactions via StellarCarbon SDK...")
+      const xdrResults: SinkTransactionResult[] = await createSinkTransactionsForRecipients(
+        this.adminKeypair.publicKey(),
+        recipients
+      )
 
       // Filter successful XDR creations
-      const validXdrs = xdrResults.filter((r) => r.xdr !== null) as Array<{ recipient: string; xdr: string }>
+      const validXdrs = xdrResults
+        .filter((r): r is SinkTransactionResult & { xdr: string } => r.xdr !== null)
+        .map(r => ({ recipient: r.recipient, xdr: r.xdr }))
 
       if (validXdrs.length === 0) {
         throw new Error("Failed to create any sink transactions")
@@ -298,7 +305,11 @@ export class CarbonAdminService {
 
       // Step 3b: Sign and submit all transactions
       console.log("  Signing and submitting transactions...")
-      const submitResults = await batchSignAndSubmitTransactions(validXdrs, this.adminKeypair, this.config)
+      const submitResults = await signAndSubmitSinkTransactions(
+        validXdrs,
+        this.adminKeypair,
+        this.config
+      )
 
       const successfulSinks = submitResults.filter((r) => r.success).length
       const failedSinks = submitResults.filter((r) => !r.success).length
@@ -565,4 +576,3 @@ export class CarbonAdminService {
     }
   }
 }
-

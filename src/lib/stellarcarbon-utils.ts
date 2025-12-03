@@ -1,20 +1,21 @@
 /**
- * StellarCarbon Utility Functions
+ * StellarCarbon Utility Functions (Refactored)
  * Location: src/lib/stellarcarbon-utils.ts
  * 
  * Provides helper functions for integrating StellarCarbon API
+ * Uses the official @stellarcarbon/sc-sdk methods
  */
 
 import {
   getSinkTxList,
   getCarbonQuote,
+  buildSinkCarbonXdr,
   client,
   type SinkTxListResponse,
   type CarbonQuoteResponse,
 } from '@stellarcarbon/sc-sdk';
 import {
   TransactionBuilder,
-  Networks,
   Keypair,
   Horizon,
 } from '@stellar/stellar-sdk';
@@ -111,37 +112,46 @@ export const fetchSinkHistoryForRecipient = async (
 };
 
 /**
- * Create a sink transaction (returns XDR to be signed)
- * Note: This function is a placeholder - the SDK may not have this method yet
+ * Create a sink transaction XDR using the official StellarCarbon SDK
+ * Returns the unsigned XDR that needs to be signed by the funder
  */
 export const createCarbonSinkTransaction = async (
   funderPubkey: string,
   recipientPubkey: string,
-  amount: string,
+  carbonAmount: number, // SDK expects number (in kg)
   memo?: string
 ): Promise<string | null> => {
   try {
-    // Call the StellarCarbon API to create a sink transaction
-    // The API should return an unsigned XDR that needs to be signed by the funder
-    const response = await fetch(`${client.getConfig().baseUrl}/sink/create`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
+    const { data, error } = await buildSinkCarbonXdr({
+      query: {
+        funder: funderPubkey,
+        recipient: recipientPubkey,
+        carbon_amount: carbonAmount,
+        memo_type: memo ? 'text' : undefined,
+        memo_value: memo,
       },
-      body: JSON.stringify({
-        funder_pubkey: funderPubkey,
-        recipient_pubkey: recipientPubkey,
-        amount: amount,
-        memo: memo,
-      }),
     });
 
-    if (!response.ok) {
-      throw new Error(`Failed to create sink transaction: ${response.statusText}`);
+    if (error) {
+      console.error('Error creating sink XDR:', error);
+      return null;
     }
 
-    const data = await response.json();
-    return data.xdr; // Assuming the API returns { xdr: "..." }
+    // The SDK response type may not declare `xdr` on its TS type (SinkingResponse),
+    // but at runtime the payload can contain the XDR under different property names.
+    // Use `unknown` and runtime checks instead of `any`.
+    const extractXdr = (input: unknown): string | null => {
+      if (input && typeof input === 'object') {
+        const obj = input as Record<string, unknown>;
+        const xdrCandidate = typeof obj['xdr'] === 'string' ? obj['xdr'] : undefined;
+        const xdrEnvelopeCandidate = typeof obj['xdr_envelope'] === 'string' ? obj['xdr_envelope'] : undefined;
+        return xdrCandidate ?? xdrEnvelopeCandidate ?? null;
+      }
+      return null;
+    };
+
+    const xdr = extractXdr(data);
+    return xdr;
   } catch (err) {
     console.error('Failed to create carbon sink transaction:', err);
     return null;
@@ -161,7 +171,6 @@ export const calculateTotalCarbonOffset = (
     return total + (parseFloat(tx.amount) || 0);
   }, 0);
 };
-
 
 /**
  * Sign and submit a carbon sink transaction
@@ -197,14 +206,23 @@ export const signAndSubmitSinkTransaction = async (
 };
 
 /**
- * Batch create sink transactions for multiple recipients
- * This is used in the admin flow to distribute carbon to all vault users
+ * Result type for individual sink transaction creation
  */
-export const batchCreateSinkTransactions = async (
+export interface SinkTransactionResult {
+  recipient: string;
+  xdr: string | null;
+  error?: string;
+}
+
+/**
+ * Create sink transactions for multiple recipients
+ * Uses the official SDK buildSinkCarbonXdr method
+ */
+export const createSinkTransactionsForRecipients = async (
   funderPubkey: string,
-  recipients: Array<{ address: string; amount: string; projectName?: string }>
-): Promise<Array<{ recipient: string; xdr: string | null; error?: string }>> => {
-  const results: Array<{ recipient: string; xdr: string | null; error?: string }> = [];
+  recipients: Array<{ address: string; amount: number; projectName?: string }>
+): Promise<SinkTransactionResult[]> => {
+  const results: SinkTransactionResult[] = [];
   
   for (const recipient of recipients) {
     try {
@@ -218,6 +236,7 @@ export const batchCreateSinkTransactions = async (
       results.push({
         recipient: recipient.address,
         xdr,
+        error: xdr ? undefined : 'Failed to create XDR',
       });
     } catch (err) {
       results.push({
@@ -232,16 +251,27 @@ export const batchCreateSinkTransactions = async (
 };
 
 /**
- * Sign and submit multiple sink transactions
+ * Result type for signed and submitted transactions
  */
-export const batchSignAndSubmitTransactions = async (
-  xdrs: Array<{ recipient: string; xdr: string }>,
+export interface SubmittedTransactionResult {
+  recipient: string;
+  success: boolean;
+  hash?: string;
+  error?: string;
+}
+
+/**
+ * Sign and submit multiple sink transactions
+ * Includes rate limiting delay between submissions
+ */
+export const signAndSubmitSinkTransactions = async (
+  transactions: Array<{ recipient: string; xdr: string }>,
   signerKeypair: Keypair,
   config: StellarCarbonConfig
-): Promise<Array<{ recipient: string; success: boolean; hash?: string; error?: string }>> => {
-  const results: Array<{ recipient: string; success: boolean; hash?: string; error?: string }> = [];
+): Promise<SubmittedTransactionResult[]> => {
+  const results: SubmittedTransactionResult[] = [];
   
-  for (const { recipient, xdr } of xdrs) {
+  for (const { recipient, xdr } of transactions) {
     const result = await signAndSubmitSinkTransaction(
       xdr,
       signerKeypair,
@@ -256,7 +286,7 @@ export const batchSignAndSubmitTransactions = async (
       error: result.error,
     });
     
-    // Add a small delay between submissions to avoid rate limiting
+    // Add a delay between submissions to avoid rate limiting
     await new Promise(resolve => setTimeout(resolve, 500));
   }
   
@@ -270,7 +300,9 @@ export const formatCarbonAmount = (amount: number, decimals: number = 2): string
   return amount.toFixed(decimals);
 };
 
-
+/**
+ * Get carbon statistics from transaction list
+ */
 export const getCarbonStatistics = (
   txList: SinkTxListResponse | null
 ): {
